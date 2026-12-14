@@ -61,7 +61,7 @@ h2 { font-size: 1.15rem; margin: 0 0 4px; }
 /* ── Tabla ── */
 .tabla-scroll { overflow-x: auto; border: 1px solid var(--grilla); border-radius: 8px; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
-th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--grilla); white-space: nowrap; }
+th, td { padding: 8px 12px; text-align: center; border-bottom: 1px solid var(--grilla); white-space: nowrap; }
 thead th { background: var(--fondo2); color: var(--medio); font-weight: 600; font-size: 0.8rem; vertical-align: bottom; }
 tbody tr:last-child > * { border-bottom: 0; }
 tbody tr:hover { background: var(--fondo2); }

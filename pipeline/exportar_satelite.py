@@ -13,7 +13,7 @@ Qué genera (todo bajo --salida, por defecto <proyecto>/public/satelite):
     anom/anom_<fecha>.png|.bin.gz
     modis/modis_<fecha>.jpg    copia del JPG de color real (georreferenciado por indice.json)
     viirs/viirs_<fecha>.jpg
-    frente/tf_<sat><fecha><calidad>.png
+    frente/frente_aqua_<YYYYMMDD>.png   solo días "clear" con frente (operativo experimental)
     puntos.json                series diarias de TSM y anomalía en puntos costeros (6 meses)
     indice.json                fechas disponibles, límites geográficos, escalas y grilla
 
@@ -60,7 +60,15 @@ SALIDA = PROYECTO / "public" / "satelite"
 NC4_DIR = DATOS / "raw" / "nc4"
 ANOM_DIR = DATOS / "raw" / "nc4_anom"
 CACHE_DIR = DATOS / "sat_cache"          # JPG de MODIS/VIIRS que deja satellite_utils.py
-FRENTE_DIR = DATOS / "frente_turbidez"
+# Frente: sale del operativo del proyecto nuevo (frente_operativo.py), NO de OBSERVATORIO_DATOS.
+# Los tf_* de la carpeta vieja usaban la máscara corrida (NCL sesgado al oeste, área inflada).
+FRENTE_DIR = PROYECTO / "data" / "frente_turbidez"
+FRENTE_CSV = FRENTE_DIR / "frente_aqua.csv"
+# Frente GOES (experimento_goes.py, un escaneo por hora). Solo los operativos g16_/g19_;
+# los goes19_* de la calibración del 19/11 no entran.
+GOES_DIR = PROYECTO / "data" / "frente_experimental_goes"
+DIAS_GOES = 3                    # días publicados (~9 escaneos por día)
+RE_GOES = re.compile(r"^g(16|19)_(\d{8})_(\d{4})_(clear|cloudy|sin_frente)\.png$")
 
 # ──────────────────────────────────────────────────────────
 # PARÁMETROS
@@ -133,7 +141,9 @@ PUNTO_RADIO_KM = 5.0             # si no hay mar en el 3x3: celda de mar más ce
 CACHE_PUNTOS = PROYECTO / "data" / "series_puntos_mur.csv"
 
 RE_FECHA_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-RE_FRENTE = re.compile(r"^tf_(aqua|terra)(\d{8})(clear|cloudy)\.png$")
+RE_FRENTE = re.compile(r"^frente_aqua_(\d{8})\.png$")
+# La limpieza reconoce también los tf_* viejos, para que salgan de public/satelite/frente
+RE_FRENTE_LIMPIEZA = re.compile(r"^(tf_(aqua|terra)\d{8}(clear|cloudy)|frente_aqua_\d{8})\.png$")
 
 
 # ──────────────────────────────────────────────────────────
@@ -543,19 +553,78 @@ def exportar_color_real(salida: Path, prefijo_cache: str, clave: str, dias: int,
             "fechas": fechas}, errores
 
 
+def _num(s) -> float | None:
+    try:
+        v = float(s)
+        return v if np.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
+
 def exportar_frente(salida: Path, dias: int, forzar: bool) -> tuple[dict, list[str]]:
+    """Últimos `dias` días "clear" con frente detectado (frente_aqua.csv del operativo, experimental)."""
+    import csv
+
     carpeta = salida / "frente"
-    items = []
-    if FRENTE_DIR.is_dir():
-        for p in FRENTE_DIR.iterdir():
-            m = RE_FRENTE.match(p.name)
-            iso = compacta_a_iso(m.group(2)) if m else None
-            if iso:
-                items.append((iso, m.group(1), m.group(3), p))
-    fechas_ok = sorted({i[0] for i in items}, reverse=True)[:dias]
+    filas = []
+    if FRENTE_CSV.exists():
+        with open(FRENTE_CSV, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                if (r.get("calidad") == "clear" and _num(r.get("area_km2")) is not None
+                        and RE_FECHA_ISO.match(r.get("fecha", ""))):
+                    filas.append(r)
+    filas.sort(key=lambda r: r["fecha"], reverse=True)
+
     out, errores = [], []
-    for iso, sat, calidad, src in sorted(items, reverse=True):
-        if iso not in fechas_ok:
+    for r in filas[:dias]:
+        iso = r["fecha"]
+        src = FRENTE_DIR / "png" / f"frente_aqua_{iso.replace('-', '')}.png"
+        dst = carpeta / src.name
+        try:
+            with Image.open(src) as im:
+                im.verify()
+            if forzar or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+                carpeta.mkdir(parents=True, exist_ok=True)
+                escribir_atomico(dst, lambda f: f.write(src.read_bytes()))
+            out.append({
+                "fecha": iso, "satelite": "aqua", "calidad": "clear", "archivo": f"frente/{dst.name}",
+                "area_km2": _num(r.get("area_km2")), "dist_km": _num(r.get("dist_km")),
+                "ncl": _num(r.get("lon_cut")),
+            })
+        except Exception as e:
+            errores.append(f"frente {iso}: {e}")
+    print(f"  [frente] {len(out)} imágenes (de {len(filas)} días clear con frente)")
+    return {
+        "experimental": True,
+        "fuente": "MODIS Aqua (MYD09GA) · algoritmo de G. Manta · en validación",
+        "fechas": out,
+    }, errores
+
+
+def exportar_frente_goes(salida: Path, dias: int, forzar: bool) -> tuple[dict, list[str]]:
+    """Escaneos GOES de los últimos `dias` días con imagen, del más nuevo al más viejo.
+    Producto aparte de `frente` (MODIS): la web anterior lo ignora en vez de rechazar el índice."""
+    carpeta = salida / "frente_goes"
+    escaneos: dict[tuple[str, str, str], tuple[str, Path]] = {}    # (fecha, hora, sat) → (calidad, png)
+    if GOES_DIR.is_dir():
+        for p in GOES_DIR.iterdir():
+            m = RE_GOES.match(p.name)
+            iso = compacta_a_iso(m.group(2)) if m else None
+            if not (iso and p.is_file()):
+                continue
+            hh, mm = int(m.group(3)[:2]), int(m.group(3)[2:])
+            if hh > 23 or mm > 59:
+                continue
+            clave = (iso, f"{hh:02d}:{mm:02d}", f"goes{m.group(1)}")
+            previo = escaneos.get(clave)
+            # Si quedaron dos PNG del mismo escaneo (calidad distinta), vale el más reciente
+            if previo is None or p.stat().st_mtime > previo[1].stat().st_mtime:
+                escaneos[clave] = (m.group(4), p)
+
+    recientes = set(sorted({c[0] for c in escaneos}, reverse=True)[:dias])
+    out, errores = [], []
+    for (iso, hora, sat), (calidad, src) in sorted(escaneos.items(), reverse=True):
+        if iso not in recientes:
             continue
         dst = carpeta / src.name
         try:
@@ -564,11 +633,16 @@ def exportar_frente(salida: Path, dias: int, forzar: bool) -> tuple[dict, list[s
             if forzar or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
                 carpeta.mkdir(parents=True, exist_ok=True)
                 escribir_atomico(dst, lambda f: f.write(src.read_bytes()))
-            out.append({"fecha": iso, "satelite": sat, "calidad": calidad, "archivo": f"frente/{dst.name}"})
+            out.append({"fecha": iso, "hora": hora, "satelite": sat, "calidad": calidad,
+                        "archivo": f"frente_goes/{dst.name}"})
         except Exception as e:
-            errores.append(f"frente {src.name}: {e}")
-    print(f"  [frente] {len(out)} imágenes")
-    return {"fechas": out}, errores
+            errores.append(f"frente_goes {iso} {hora}: {e}")
+    print(f"  [frente_goes] {len(out)} escaneos ({len(recientes)} días)")
+    return {
+        "experimental": True,
+        "fuente": "GOES-East ABI (NOAA, cada hora de día) · algoritmo de G. Manta · en validación",
+        "fechas": out,
+    }, errores
 
 
 # ──────────────────────────────────────────────────────────
@@ -737,7 +811,8 @@ _PATRONES_PROPIOS = {
     "anom": re.compile(r"^anom_\d{4}-\d{2}-\d{2}\.(png|bin\.gz)$"),
     "modis": re.compile(r"^modis_\d{4}-\d{2}-\d{2}\.jpg$"),
     "viirs": re.compile(r"^viirs_\d{4}-\d{2}-\d{2}\.jpg$"),
-    "frente": RE_FRENTE,
+    "frente": RE_FRENTE_LIMPIEZA,
+    "frente_goes": RE_GOES,
 }
 
 
@@ -746,7 +821,7 @@ def archivos_referenciados(indice: dict) -> set[str]:
     for clave in ("sst", "anom"):
         for f in indice["productos"][clave]["fechas"]:
             refs.update((f["png"], f["grilla_archivo"]))
-    for clave in ("modis", "viirs", "frente"):
+    for clave in ("modis", "viirs", "frente", "frente_goes"):
         refs.update(f["archivo"] for f in indice["productos"][clave]["fechas"])
     return refs
 
@@ -797,6 +872,8 @@ def main(argv: list[str] | None = None) -> int:
     productos["viirs"], e = exportar_color_real(salida, "viirs", "viirs", args.dias, args.forzar)
     errores += e
     productos["frente"], e = exportar_frente(salida, args.dias, args.forzar)
+    errores += e
+    productos["frente_goes"], e = exportar_frente_goes(salida, DIAS_GOES, args.forzar)
     errores += e
     puntos, e = exportar_puntos(salida, args.dias_serie, args.forzar)
     errores += e

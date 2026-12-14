@@ -89,6 +89,21 @@ export interface FechaFrente {
   archivo: string
 }
 
+/** Un escaneo GOES (uno por hora, solo de día). */
+export interface EscaneoGoes {
+  fecha: string // "2026-12-11" (UTC)
+  hora: string // "14:00" (UTC)
+  satelite: 'goes16' | 'goes19'
+  calidad: 'clear' | 'cloudy' | 'sin_frente'
+  archivo: string
+}
+
+export interface ProductoFrenteGoes {
+  experimental: boolean
+  fuente: string
+  fechas: EscaneoGoes[] // del más nuevo al más viejo
+}
+
 /** Serie diaria en un punto costero. Mismo largo que PuntosJson.fechas; null = sin dato ese día. */
 export interface PuntoCostero {
   id: string
@@ -115,5 +130,6 @@ export interface IndiceSatelite {
     modis: ProductoColorReal
     viirs: ProductoColorReal
     frente: { fechas: FechaFrente[] }
+    frente_goes?: ProductoFrenteGoes // opcional: índices anteriores no lo tienen
   }
 }

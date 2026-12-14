@@ -115,6 +115,25 @@ function esColorReal(x: unknown): boolean {
   )
 }
 
+const esHora = (x: unknown): x is string => typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x)
+
+function esFrenteGoes(x: unknown): boolean {
+  return (
+    esObjeto(x) &&
+    typeof x.fuente === 'string' &&
+    Array.isArray(x.fechas) &&
+    x.fechas.every(
+      (f) =>
+        esObjeto(f) &&
+        esFecha(f.fecha) &&
+        esHora(f.hora) &&
+        (f.satelite === 'goes16' || f.satelite === 'goes19') &&
+        (f.calidad === 'clear' || f.calidad === 'cloudy' || f.calidad === 'sin_frente') &&
+        esRuta(f.archivo),
+    )
+  )
+}
+
 function esIndiceSatelite(x: unknown): x is IndiceSatelite {
   if (!esObjeto(x) || typeof x.generated_at !== 'string' || !esObjeto(x.productos)) return false
   // `puntos` es opcional (índices viejos no lo tienen) o null (sin series todavía).
@@ -134,7 +153,9 @@ function esIndiceSatelite(x: unknown): x is IndiceSatelite {
         (f.satelite === 'aqua' || f.satelite === 'terra') &&
         (f.calidad === 'clear' || f.calidad === 'cloudy') &&
         esRuta(f.archivo),
-    )
+    ) &&
+    // GOES es opcional: un índice sin él (exportador anterior) sigue siendo válido
+    (p.frente_goes === undefined || esFrenteGoes(p.frente_goes))
   )
 }
 

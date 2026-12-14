@@ -1,0 +1,58 @@
+# Ejecución local y de referencia para TI: qué se monta, qué es secreto y qué restricciones lleva.
+#
+#   OBS_UID=$(id -u) OBS_GID=$(id -g) docker compose build   (UID es reservada en bash)
+#   docker compose run --rm pipeline ema         # ingesta EMA + exportación
+#   docker compose run --rm pipeline satelite    # MUR, GIBS, frente
+#   docker compose run --rm pipeline             # todo
+#   docker compose up -d web                     # web en http://localhost:8080
+#
+# Nota: `docker compose build` construye las dos imágenes; `up` sin nombre levantaría
+# también el pipeline como servicio. Usar siempre `run --rm pipeline <paso>` y `up -d web`.
+
+services:
+  pipeline:
+    build:
+      context: .
+      args:
+        UID: ${OBS_UID:-1000}
+        GID: ${OBS_GID:-1000}
+    image: observatorio-pipeline:local
+    read_only: true                 # la imagen no se puede modificar en ejecución
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./data:/app/data            # DB SQLite, NC4, cachés (persistente)
+      - ./public:/app/public        # salida liviana que lee la web
+      # Login AppEEARS (frente). Solo lectura. Si el archivo no existe, compose falla
+      # en vez de crear una carpeta vacía en el host. Quitar el bloque si no se usa el frente.
+      - type: bind
+        source: ${HOME}/.earthdata
+        target: /home/observatorio/.earthdata
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - earthdata_token             # aparece en /run/secrets/earthdata_token
+
+  web:
+    build:
+      context: ./web
+    image: observatorio-web:local
+    read_only: true
+    tmpfs:
+      - /tmp                        # nginx-unprivileged guarda pid y temporales acá
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8080:8080"       # solo desde esta máquina; en el servidor lo decide TI
+    volumes:
+      - ./public:/datos:ro          # lo que genera el pipeline; la web no puede modificarlo
+    restart: unless-stopped
+
+secrets:
+  earthdata_token:
+    file: ${HOME}/.config/observatorio/earthdata_token

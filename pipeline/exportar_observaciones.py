@@ -3,7 +3,8 @@
 exportar_observaciones.py — SQLite -> JSON estáticos para la web (React).
 
 Publica SOLO:
-  - estaciones de instituciones con authorized = 1 (tabla `institutions`)
+  - estaciones de instituciones con authorized = 1 (tabla `institutions`),
+    sin fuentes retiradas y, de las EMA de INUMET, solo las costeras (EMA_COSTERAS)
   - variables registradas en la tabla `variables`
   - valores dentro de [min_valid, max_valid] de esa variable
 
@@ -50,6 +51,34 @@ SUMA = {"precipitation"}               # acumulados: se suman
 CIRCULAR = {"wind_direction"}          # ángulos: media circular (359° y 1° -> 0°, no 180°)
 DECIMALES = {"precipitation": 2, "wind_direction": 0}   # resto: 1 decimal
 
+# ─────────────────────── qué estaciones salen ───────────────────────
+# La base guarda todo lo que se ingiere; acá se decide qué se publica.
+# Además de la autorización por institución (tabla `institutions`):
+#   - fuentes retiradas: no se publican (sus archivos viejos se borran solos)
+#   - EMA de INUMET: solo las costeras de esta lista (IDs que genera ingesta_inumet_ema.py)
+#   - cualquier otra fuente (instituciones futuras): sale si su institución está autorizada
+FUENTE_EMA = "INUMET EMA (estado actual)"
+FUENTES_RETIRADAS = {"INUMET Catálogo Abierto"}          # reemplazada por FUENTE_EMA (dic-2026)
+EMA_COSTERAS = {                                          # de oeste a este
+    "inumet_ema_carmeloemacaisa",       # Aeropuerto de Carmelo
+    "inumet_ema_u560",                  # Colonia G3
+    "inumet_ema_pradog3",               # Prado G3 (Montevideo)
+    "inumet_ema_aeropuertomelillag3",   # Aeropuerto Melilla G3
+    "inumet_ema_atlantidag3",           # Atlántida G3
+    "inumet_ema_lagunadelsauceg3",      # Laguna del Sauce G3
+    "inumet_ema_puntadelesteg4",        # Punta del Este G4
+    "inumet_ema_u565",                  # Rocha G3
+    "inumet_ema_santateresag4",         # Santa Teresa G4
+}
+
+
+def publicable(station_id: str, source) -> bool:
+    if source in FUENTES_RETIRADAS:
+        return False
+    if source == FUENTE_EMA:
+        return station_id in EMA_COSTERAS
+    return True
+
 
 # ───────────────────────────── SQL ─────────────────────────────
 # La "ventana publicable" se define UNA vez (CTE = subconsulta con nombre)
@@ -85,7 +114,7 @@ WHERE rn = 1
 """
 
 SQL_ESTACIONES = """
-SELECT s.station_id, s.station_name, s.institution, s.site_type, s.lat, s.lon
+SELECT s.station_id, s.station_name, s.institution, s.site_type, s.lat, s.lon, s.source
 FROM stations s
 JOIN institutions i ON i.institution = s.institution AND i.authorized = 1
 ORDER BY s.station_id
@@ -211,8 +240,22 @@ def main() -> int:
     finally:
         conn.close()
 
+    # Filtro de publicación (fuentes retiradas, EMA solo costeras). Se aplica a las tres tablas.
+    sale = [publicable(r.station_id, r.source) for r in estaciones.itertuples(index=False)]
+    afuera = estaciones.loc[[not s for s in sale]]
+    if not afuera.empty:
+        por_fuente = afuera.groupby(afuera["source"].fillna("(sin fuente)")).size()
+        print("  Estaciones no publicadas: " + ", ".join(f"{f}: {n}" for f, n in por_fuente.items()))
+    estaciones = estaciones.loc[sale].reset_index(drop=True)
+    ids = set(estaciones["station_id"])
+    series = series[series["station_id"].isin(ids)]
+    ultimos = ultimos[ultimos["station_id"].isin(ids)]
+    faltan = EMA_COSTERAS - ids
+    if faltan:
+        print(f"  ⚠️  EMA costeras de la lista que no están en la base: {sorted(faltan)}")
+
     if estaciones.empty:
-        print("  ⚠️  Ninguna estación pertenece a una institución autorizada: se publican archivos vacíos.")
+        print("  ⚠️  Ninguna estación publicable: se publican archivos vacíos.")
 
     # Fechas -> datetime UTC. Formato estricto; lo que no encaje se descarta (y se avisa).
     series["t"] = pd.to_datetime(series["sample_time"], format=FMT_TIEMPO, utc=True, errors="coerce")

@@ -1,0 +1,25 @@
+# Versiones fijas = las que corren hoy en la PC de desarrollo (miniconda, dic-2026).
+# Verificadas juntas como wheels para Python 3.12 (no compilan nada al construir).
+
+# Base
+numpy==2.2.6
+pandas==2.3.3
+xarray==2026.2.0
+netCDF4==1.7.2
+requests==2.32.3
+pillow==11.0.0
+
+# exportar_satelite (reproyección a Web Mercator)
+rasterio==1.5.0
+
+# Frente de turbidez (frente_nucleo, experimento_frente)
+scipy==1.14.1
+scikit-image==0.26.0
+shapely==2.0.6
+pyproj==3.7.0
+matplotlib==3.9.2
+h5py==3.12.1
+
+# Frente de turbidez GOES (experimento_goes.py, bucket público de NOAA en AWS)
+s3fs==2026.9.0
+h5netcdf==1.8.3

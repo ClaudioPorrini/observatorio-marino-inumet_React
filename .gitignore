@@ -8,3 +8,10 @@ public/
 satelite-web/
 web/.env
 web/.env.local
+
+# local
+logs/
+*.diff
+algo.json
+link_pablo.txt
+docker_ejemplo.txt

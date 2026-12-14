@@ -1,0 +1,8 @@
+# Solo entran pipeline/ y docker/: datos, salidas, web y secretos quedan afuera
+*
+!pipeline
+!docker
+pipeline/**/__pycache__
+pipeline/**/*.nc
+pipeline/**/*.nc4
+pipeline/**/.env
