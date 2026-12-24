@@ -28,9 +28,9 @@ export default function SeriesCosteras({ datos, colorDe, onAlternar, rechazado, 
     elegidos.map((p) => ({ id: p.id, nombre: p.nombre, color: colorDe(p.id) as string, valores: p[clave].slice(desde) }))
 
   return (
-    <section className="series-costeras" aria-labelledby="costeras-titulo">
+    <section className="series-costeras tarjeta" aria-labelledby="costeras-titulo">
       <div className="detalle-cabecera">
-        <h2 id="costeras-titulo">TSM y anomalía en la costa</h2>
+        <h2 id="costeras-titulo">Cómo vino cambiando</h2>
         <div className="ventanas" role="group" aria-label="Período de las series costeras">
           {VENTANAS.map((v) => (
             <button key={v.dias} type="button" aria-pressed={dias === v.dias} onClick={() => setDias(v.dias)}>
@@ -59,7 +59,7 @@ export default function SeriesCosteras({ datos, colorDe, onAlternar, rechazado, 
       <p className="nota" aria-live="polite">
         {rechazado
           ? `Se pueden comparar hasta ${MAX_SERIES} puntos a la vez: sacá uno para sumar otro.`
-          : `Elegí hasta ${MAX_SERIES} puntos (acá o en el mapa). Valores diarios de MUR-GHRSST, promedio de ~3 km de mar frente a cada lugar.`}
+          : `Elegí hasta ${MAX_SERIES} lugares para comparar (acá o en el mapa). Un valor por día, del mar frente a cada lugar (MUR-GHRSST, promedio de ~3 km).`}
       </p>
 
       {elegidos.length === 0 ? (
@@ -67,7 +67,7 @@ export default function SeriesCosteras({ datos, colorDe, onAlternar, rechazado, 
       ) : (
         <div className="graficos graficos-costeros">
           <GraficoPuntos
-            titulo="Temperatura superficial del mar"
+            titulo="Temperatura del mar"
             unidad="°C"
             decimales={2}
             conSigno={false}
@@ -77,7 +77,7 @@ export default function SeriesCosteras({ datos, colorDe, onAlternar, rechazado, 
             fechaMarca={fechaMarca}
           />
           <GraficoPuntos
-            titulo="Anomalía de TSM"
+            titulo="¿Más cálida o más fría de lo normal?"
             unidad="°C"
             decimales={2}
             conSigno={true}

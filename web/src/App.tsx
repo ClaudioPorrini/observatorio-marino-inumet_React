@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Header from './components/Header'
 import Observaciones from './components/Observaciones'
 import Satelite from './components/Satelite'
+import { formatoHoraUruguay } from './format'
 import { useEstaciones } from './useEstaciones'
 
 type Pestana = 'observaciones' | 'satelite'
@@ -22,30 +23,37 @@ export default function App() {
   const estado = useEstaciones()
 
   const datos = estado.tipo === 'listo' ? estado.datos : null
-  const instituciones = datos ? [...new Set(datos.stations.map((e) => e.institution))].sort() : []
   const ultima = datos
     ? datos.stations.reduce<string | null>((max, e) => (e.last_time && (!max || e.last_time > max) ? e.last_time : max), null)
     : null
 
   return (
     <div className="pagina">
-      <Header instituciones={instituciones} ultimaMedicion={ultima} />
+      <Header />
 
-      <div className="pestanas" role="tablist">
-        {PESTANAS.map((p) => (
-          <button
-            key={p.id}
-            role="tab"
-            type="button"
-            aria-selected={activa === p.id}
-            onClick={() => setActiva(p.id)}
-          >
-            {p.texto}
-          </button>
-        ))}
+      <div className="secciones">
+        <div className="secciones-in">
+          <div className="pestanas" role="tablist" aria-label="Secciones del observatorio">
+            {PESTANAS.map((p) => (
+              <button
+                key={p.id}
+                role="tab"
+                type="button"
+                aria-selected={activa === p.id}
+                onClick={() => setActiva(p.id)}
+              >
+                {p.texto}
+              </button>
+            ))}
+          </div>
+          <span className="secciones-nota">
+            Lo que se ve y se mide hoy.
+            {ultima && ` Última medición en estaciones: ${formatoHoraUruguay(ultima)} (hora de Uruguay).`}
+          </span>
+        </div>
       </div>
 
-      <main role="tabpanel">
+      <main className="contenido" role="tabpanel">
         {activa === 'satelite' && <Satelite />}
         {activa === 'observaciones' && (
           <>
@@ -59,6 +67,13 @@ export default function App() {
           </>
         )}
       </main>
+
+      <footer className="pie">
+        <div className="pie-in">
+          <b>Observatorio Marino y Costero del Uruguay · INUMET</b>
+          <span>Fuentes: NASA (MUR-GHRSST, MODIS, VIIRS), NOAA (GOES), estaciones automáticas de INUMET.</span>
+        </div>
+      </footer>
     </div>
   )
 }

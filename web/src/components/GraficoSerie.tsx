@@ -17,9 +17,14 @@ interface Props {
   serie: SerieVariable
   desde: number // segundos UTC
   hasta: number
+  /** Solo para el viento: serie de dirección (°). Dibuja una fila de flechas bajo el gráfico. */
+  direccion?: SerieVariable
 }
 
-export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
+const ALTO_FLECHAS = 24 // fila de flechas de dirección (solo viento)
+const MAX_FLECHAS = 30
+
+export default function GraficoSerie({ variable, serie, desde, hasta, direccion }: Props) {
   const caja = useRef<HTMLElement>(null)
   const ancho = useAncho(caja)
   const [hover, setHover] = useState<Punto | null>(null)
@@ -33,6 +38,21 @@ export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
     const p = recortar(serie, desde, hasta)
     return diario ? acumularDiario(p) : p
   }, [serie, desde, hasta, diario])
+
+  // Flechas de dirección: una cada 6 h (7 días) o cada 24 h (30 días). En ventanas más largas
+  // no se dibujan: una hora suelta por semana no representa la dirección del período.
+  const flechas = useMemo(() => {
+    if (!direccion || hasta - desde > 40 * DIA) return []
+    const paso = hasta - desde <= 8 * DIA ? 6 * 3600 : DIA
+    const dir = recortar(direccion, desde, hasta)
+    const out: Punto[] = []
+    for (let t = Math.ceil(desde / paso) * paso; t <= hasta && out.length < MAX_FLECHAS; t += paso) {
+      const p = masCercano(dir, t, 1800) // sin dato a esa hora: no se dibuja flecha (no se inventa)
+      if (p) out.push({ t, v: p.v })
+    }
+    return out
+  }, [direccion, desde, hasta])
+  const altoTotal = ALTO + (flechas.length ? ALTO_FLECHAS : 0)
 
   const w = ancho - M.izq - M.der
   const h = ALTO - M.arr - M.abj
@@ -56,7 +76,7 @@ export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
   const ticksY = forma === 'puntos' ? [0, 90, 180, 270, 360] : marcasY(lo, hi)
   const ticksX = marcasX(desde, hasta)
 
-  const titulo = `${serie.label}${unidad ? ` (${unidad})` : ''}${forma === 'barras' ? (diario ? ' · acumulado diario' : ' · acumulado horario') : ''}`
+  const titulo = `${serie.label}${unidad ? ` (${unidad})` : ''}${forma === 'barras' ? (diario ? ' · acumulado diario' : ' · acumulado horario') : ''}${flechas.length ? ' y dirección' : ''}`
   const ultimoT = serie.t[serie.t.length - 1]
 
   const texto = (p: Punto) => {
@@ -96,7 +116,7 @@ export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
       ) : (
         <svg
           width={ancho}
-          height={ALTO}
+          height={altoTotal}
           role="img"
           aria-label={resumen}
           onPointerMove={mover}
@@ -137,6 +157,16 @@ export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
           {forma === 'puntos' &&
             puntos.map((p) => <circle key={p.t} className="serie-punto" cx={x(p.t)} cy={y(p.v)} r={1.6} />)}
 
+          {flechas.map((f) => (
+            <g
+              key={`f${f.t}`}
+              className="flecha-serie"
+              transform={`translate(${x(f.t).toFixed(1)} ${ALTO + 10}) rotate(${(f.v + 180) % 360})`}
+            >
+              <path d="M0 6.500V-6.500M-3.500 -2L0 -6.500L3.500 -2" />
+            </g>
+          ))}
+
           {hover && (
             <g className="cursor">
               <line x1={x(hover.t)} x2={x(hover.t)} y1={M.arr} y2={M.arr + h} />
@@ -144,6 +174,9 @@ export default function GraficoSerie({ variable, serie, desde, hasta }: Props) {
             </g>
           )}
         </svg>
+      )}
+      {flechas.length > 0 && puntos.length > 0 && (
+        <p className="grafico-pie">Abajo, hacia dónde iba el viento ({hasta - desde <= 8 * DIA ? 'una flecha cada 6 horas' : 'una flecha por día'}).</p>
       )}
     </figure>
   )

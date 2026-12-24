@@ -2,26 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { MAX_SERIES, PALETA_SERIES } from '../colores'
 import { DIAS_ATRASADO_SAT } from '../config'
 import { dibujarBarra } from '../escala'
-import { diasDesde, formatoDia } from '../format'
+import { diasDesde, formatoDia, partesDia } from '../format'
+import { TEXTOS, type ProductoId } from '../textos'
 import type { EscaneoGoes, IndiceSatelite, Limites, ProductoMur } from '../types'
 import { useIndiceSatelite } from '../useIndiceSatelite'
 import { usePuntos } from '../usePuntos'
+import AguaEnTuPlaya from './AguaEnTuPlaya'
 import MapaSatelital, { urlSatelite, type Capa, type Marcador } from './MapaSatelital'
 import SeriesCosteras from './SeriesCosteras'
 
 // Puntos con los que arranca la comparación: estuario → bahía/océano → límite con Brasil.
 const PUNTOS_INICIALES = ['colonia', 'pde_brava', 'barra_chuy']
 
-type Producto = 'sst' | 'anom' | 'modis' | 'viirs' | 'frente' | 'frente_goes'
+type Producto = ProductoId
 
-const PRODUCTOS: { id: Producto; texto: string }[] = [
-  { id: 'sst', texto: 'Temperatura superficial del mar (MUR)' },
-  { id: 'anom', texto: 'Anomalía de TSM (MUR)' },
-  { id: 'modis', texto: 'Color real MODIS Aqua' },
-  { id: 'viirs', texto: 'Color real VIIRS' },
-  { id: 'frente', texto: 'Frente de turbidez MODIS (diario)' },
-  { id: 'frente_goes', texto: 'Frente de turbidez GOES (cada hora, experimental)' },
-]
+// Orden de la lista "¿Qué querés ver?". Nombres y explicaciones: textos.ts.
+const PRODUCTOS: Producto[] = ['sst', 'anom', 'viirs', 'modis', 'frente', 'frente_goes']
+const DIAS_EN_TIRA = 7 // días más recientes como botones; los anteriores quedan en un desplegable
 
 const NOMBRE_SAT = { aqua: 'MODIS Aqua', terra: 'MODIS Terra' } as const
 const NOMBRE_CALIDAD = { clear: 'despejado', cloudy: 'con nubes' } as const
@@ -35,7 +32,7 @@ function horaUruguay(fecha: string, hora: string): string {
 }
 
 /** Barra de colores con el rango de la escala (dibujada en canvas). */
-function Leyenda({ producto }: { producto: ProductoMur }) {
+function Leyenda({ producto, frio, calido }: { producto: ProductoMur; frio?: string; calido?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     if (ref.current) dibujarBarra(ref.current, producto.stops)
@@ -50,6 +47,12 @@ function Leyenda({ producto }: { producto: ProductoMur }) {
         ))}
         <span className="unidad">{producto.unidad}</span>
       </div>
+      {frio && calido && (
+        <div className="leyenda-palabras">
+          <span>{frio}</span>
+          <span>{calido}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -110,7 +113,11 @@ function Panel({ indice }: { indice: IndiceSatelite }) {
   }, [producto, p])
   const esFrente = producto === 'frente' || producto === 'frente_goes'
   // GOES solo aparece en la lista si el índice lo trae (exportador nuevo)
-  const productosVisibles = PRODUCTOS.filter((x) => x.id !== 'frente_goes' || p.frente_goes)
+  const productosVisibles = PRODUCTOS.filter((x) => x !== 'frente_goes' || p.frente_goes)
+  const texto = TEXTOS[producto]
+  // Tira de días: los más recientes, del más viejo al más nuevo (se lee de izquierda a derecha).
+  const tira = fechas.slice(0, DIAS_EN_TIRA).reverse()
+  const elegir = (f: string) => setElegidas({ ...elegidas, [producto]: f })
   const fecha = elegidas[producto] && fechas.includes(elegidas[producto]) ? elegidas[producto] : fechas[0]
 
   // Encuadre inicial: el de la imagen más reciente de SST (todos los productos cubren la misma región).
@@ -136,75 +143,137 @@ function Panel({ indice }: { indice: IndiceSatelite }) {
 
   return (
     <section>
-      <div className="controles">
-        <label>
-          Producto
-          <select value={producto} onChange={(e) => setProducto(e.target.value as Producto)}>
-            {productosVisibles.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.texto}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Fecha (UTC)
-          <select
-            value={fecha ?? ''}
-            disabled={fechas.length === 0}
-            onChange={(e) => setElegidas({ ...elegidas, [producto]: e.target.value })}
-          >
-            {fechas.map((f) => (
-              <option key={f} value={f}>
-                {formatoDia(f)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!esFrente && (
-          <label>
-            Opacidad
-            <input
-              type="range"
-              min={0.2}
-              max={1}
-              step={0.05}
-              value={opacidad}
-              onChange={(e) => setOpacidad(Number(e.target.value))}
-            />
-          </label>
-        )}
+      <div className="titulo-seccion">
+        <h2 className="titulo-grande">La costa vista desde el satélite</h2>
+        <p className="nota">Elegí qué querés ver y de qué día.</p>
       </div>
 
-      {fechas.length === 0 && <p className="aviso">No hay imágenes disponibles para este producto.</p>}
-      {fecha && fechas[0] === fecha && <AvisoEdad fecha={fecha} />}
+      <div className="sat-layout">
+        <div className="sat-panel">
+          <div className="productos" role="group" aria-label="Qué querés ver">
+            <h3>¿Qué querés ver?</h3>
+            {productosVisibles.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="producto"
+                aria-pressed={producto === id}
+                onClick={() => setProducto(id)}
+              >
+                <span className="producto-nombre">{TEXTOS[id].nombre}</span>
+                <span className="producto-tecnico">
+                  {TEXTOS[id].experimental && <span className="etiqueta-exp">Experimental</span>} {TEXTOS[id].tecnico}
+                </span>
+              </button>
+            ))}
+          </div>
 
-      {producto === 'frente' ? (
-        <Frente indice={indice} fecha={fecha} />
-      ) : producto === 'frente_goes' ? (
-        <FrenteGoes indice={indice} fecha={fecha} />
-      ) : (
-        <>
-          {/* El mapa se mantiene montado al cambiar de producto: conserva zoom y posición. */}
-          {capa ? (
-            <MapaSatelital
-              capa={capa}
-              opacidad={opacidad}
-              vista={vista}
-              marcadores={marcadores}
-              onMarcador={alternar}
-            />
-          ) : (
-            fechas.length > 0 && <p className="aviso">Sin imagen para esta fecha.</p>
+          <div className="tarjeta dias" role="group" aria-label="Día de la imagen">
+            <h3>¿De qué día?</h3>
+            {fechas.length === 0 ? (
+              <p className="nota">No hay imágenes disponibles para este producto.</p>
+            ) : (
+              <>
+                <div className="tira-dias">
+                  {tira.map((f) => {
+                    const d = partesDia(f)
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        className="dia"
+                        aria-pressed={f === fecha}
+                        aria-label={formatoDia(f)}
+                        onClick={() => elegir(f)}
+                      >
+                        <span className="dia-semana">{d.semana}</span>
+                        <span className="dia-numero">{d.numero}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                {fechas.length > DIAS_EN_TIRA && (
+                  <label className="mas-fechas">
+                    Otras fechas
+                    <select value={fecha ?? ''} onChange={(e) => elegir(e.target.value)}>
+                      {fechas.map((f) => (
+                        <option key={f} value={f}>
+                          {formatoDia(f)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <p className="nota">
+                  La imagen más nueva es del {formatoDia(fechas[0] ?? '')}.
+                  {mur && ' Llega con uno o dos días de demora.'}
+                </p>
+              </>
+            )}
+          </div>
+
+          {!esFrente && (
+            <details className="tarjeta opciones">
+              <summary>Opciones para uso técnico</summary>
+              <div className="controles">
+                <label>
+                  Opacidad de la capa
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={opacidad}
+                    onChange={(e) => setOpacidad(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+              <p className="nota">Las fechas de las imágenes son días UTC.</p>
+            </details>
           )}
-          {mur && <Leyenda producto={mur} />}
-          <p className="nota">
-            {mur
-              ? 'Hacé clic en el mapa para leer el valor en ese punto (celdas de ~2 km). Fuente: MUR-GHRSST, NASA.'
-              : 'Imagen de color real. Fuente: NASA GIBS.'}
-          </p>
-        </>
-      )}
+        </div>
+
+        <div className="sat-vista">
+          {fecha && fechas[0] === fecha && <AvisoEdad fecha={fecha} />}
+
+          {producto === 'frente' ? (
+            <Frente indice={indice} fecha={fecha} />
+          ) : producto === 'frente_goes' ? (
+            <FrenteGoes indice={indice} fecha={fecha} />
+          ) : (
+            <>
+              {/* El mapa se mantiene montado al cambiar de producto: conserva zoom y posición. */}
+              {capa ? (
+                <MapaSatelital
+                  capa={capa}
+                  opacidad={opacidad}
+                  vista={vista}
+                  marcadores={marcadores}
+                  onMarcador={alternar}
+                />
+              ) : (
+                fechas.length > 0 && <p className="aviso">Sin imagen para esta fecha.</p>
+              )}
+              {mur && <Leyenda producto={mur} frio={texto.frio} calido={texto.calido} />}
+            </>
+          )}
+
+          <div className="tarjeta explicacion">
+            <p>
+              <b>Cómo leerlo.</b> {texto.como}
+            </p>
+            <p>
+              <b>A tener en cuenta.</b> {texto.ojo}
+            </p>
+            <p className="nota">
+              {texto.nombre}
+              {fecha && ` · ${formatoDia(fecha)}`} · Fuente: {texto.fuente}.{mur && ' Celdas de ~2 km al hacer clic.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {datosPuntos && <AguaEnTuPlaya datos={datosPuntos} />}
 
       {estadoPuntos.tipo === 'error' && (
         <p className="aviso error" role="alert">

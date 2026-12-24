@@ -1,4 +1,4 @@
-import { ETIQUETA_TZ, TIMEZONE } from './config'
+import { CORTES_VIENTO, ETIQUETA_TZ, TIMEZONE } from './config'
 
 const fechaCorta = new Intl.DateTimeFormat('es-UY', {
   timeZone: TIMEZONE,
@@ -73,3 +73,39 @@ export const formatoDiaMes = (s: number) => diaMes.format(s * 1000)
 export const formatoMes = (s: number) => mes.format(s * 1000).replace('.', '')
 /** Segundos desde 1970 -> "20/11/2026, 16:00 UTC". */
 export const formatoInstante = (s: number) => formatoFecha(new Date(s * 1000).toISOString())
+
+// ── Diseño v2: textos para público general ──
+const horaUy = new Intl.DateTimeFormat('es-UY', {
+  timeZone: 'America/Montevideo',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** "2026-12-23T13:00:00Z" -> "23/12, 10:00" (hora de Uruguay, para las tarjetas). */
+export function formatoHoraUruguay(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : horaUy.format(d)
+}
+
+/** 18,5 km/h -> "Viento leve". Cortes en config.ts. */
+export function fuerzaViento(kmh: number): string {
+  for (const [tope, texto] of CORTES_VIENTO) if (kmh < tope) return texto
+  return ''
+}
+
+const diaSemana = new Intl.DateTimeFormat('es-UY', { timeZone: 'UTC', weekday: 'short' })
+
+/** "2026-12-21" -> { semana: "lun", numero: "21" } (tira de días del satélite). */
+export function partesDia(iso: string): { semana: string; numero: string } {
+  const d = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) return { semana: '', numero: iso }
+  return { semana: diaSemana.format(d).replace('.', ''), numero: iso.slice(8, 10) }
+}
+
+/** "Punta del Este G4" -> "Punta del Este"; "Aeropuerto de Carmelo" -> "Carmelo". */
+export function nombreCorto(nombre: string): string {
+  return nombre.replace(/\s+G\d+$/i, '').replace(/^Aeropuerto de\s+/i, '')
+}

@@ -34,3 +34,23 @@ export const ETIQUETA_TZ = 'UTC'
 
 // Un valor más viejo que esto se marca como "atrasado" en la tabla.
 export const HORAS_ATRASADO = 6
+
+// ── Diseño v2 ───────────────────────────────────────────────────────────
+// Pestaña "Pronóstico" del encabezado: enlace al pronóstico marino. Vacío = no se muestra.
+export const PRONOSTICO_URL: string =
+  (import.meta.env.VITE_PRONOSTICO_URL as string | undefined) ??
+  'https://www.inumet.gub.uy/reportes/pages/pronostico-marino'
+
+// Frases en palabras simples. Son criterios de presentación, no umbrales oficiales: validar con INUMET.
+// Anomalía de TSM: dentro de ±UMBRAL se dice "normal para la fecha".
+export const UMBRAL_ANOMALIA = 0.5
+// Viento en km/h (agrupa la escala Beaufort): < 6 calma, < 20 leve, < 39 moderado, < 62 fuerte.
+export const CORTES_VIENTO: readonly [number, string][] = [
+  [6, 'Calma'],
+  [20, 'Viento leve'],
+  [39, 'Viento moderado'],
+  [62, 'Viento fuerte'],
+  [Infinity, 'Viento muy fuerte'],
+]
+// Punto costero con el que abre "El agua en tu playa" (si no existe, el primero).
+export const PUNTO_INICIAL = 'pde_brava'
